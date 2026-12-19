@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Bingo Zone</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+    h1 { color: #facc15; font-size: 1.5rem; margin-bottom: 6px; }
+    .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 14px; }
+    .caller-box { background: #1e293b; border: 2px solid #facc15; border-radius: 14px; padding: 12px 24px; text-align: center; margin-bottom: 14px; width: 100%; max-width: 340px; }
+    .called-num { font-size: 2.2rem; font-weight: 800; color: #38bdf8; }
+    .history { font-size: 0.8rem; color: #cbd5e1; margin-top: 6px; min-height: 18px; }
+    .board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; max-width: 340px; margin-bottom: 16px; }
+    .header-cell { background: #eab308; color: #0f172a; font-weight: 900; text-align: center; padding: 10px 0; border-radius: 8px; font-size: 1.1rem; }
+    .cell { background: #1e293b; border: 1px solid #334155; color: #f8fafc; height: 54px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; border-radius: 8px; cursor: pointer; user-select: none; }
+    .cell.marked { background: #22c55e; color: #0f172a; border-color: #4ade80; }
+    .cell.free { background: #38bdf8; color: #0f172a; font-size: 0.75rem; }
+    .actions { display: flex; gap: 10px; width: 100%; max-width: 340px; }
+    button { flex: 1; padding: 12px; border: none; border-radius: 10px; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
+    .btn-draw { background: #3b82f6; color: white; }
+    .btn-bingo { background: #eab308; color: #0f172a; }
+    .btn-new { background: #475569; color: white; margin-top: 8px; width: 100%; max-width: 340px; }
+    .status { margin-top: 12px; font-weight: 700; color: #4ade80; min-height: 22px; }
+  </style>
+</head>
+<body>
+  <h1>🎱 MY BINGO ZONE</h1>
+  <div class="subtitle" id="playerName">ካርድ ይምረጡ እና ያሸንፉ!</div>
+  <div class="caller-box">
+    <div>የወጣው ቁጥር</div>
+    <div class="called-num" id="calledNum">--</div>
+    <div class="history" id="historyText">ገና ቁጥር አልወጣም</div>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="actions">
+    <button class="btn-draw" onclick="drawNumber()">ቁጥር አውጣ</button>
+    <button class="btn-bingo" onclick="checkBingo()">BINGO!</button>
+  </div>
+  <button class="btn-new" onclick="initGame()">አዲስ ካርድ</button>
+  <div class="status" id="status"></div>
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.expand(); const u = tg.initDataUnsafe?.user; if (u?.first_name) document.getElementById("playerName").textContent = `ሰላም ${u.first_name}!`; }
+    const letters = ["B", "I", "N", "G", "O"];
+    let grid = [], marked = [], pool = [], called = [];
+    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    function initGame() {
+      pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1)); called = [];
+      document.getElementById("calledNum").textContent = "--";
+      document.getElementById("historyText").textContent = "ገና ቁጥር አልወጣም";
+      document.getElementById("status").textContent = "";
+      const cols = [0,15,30,45,60].map(base => shuffle(Array.from({ length: 15 }, (_, i) => i + 1 + base)).slice(0, 5));
+      grid = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => (r === 2 && c === 2 ? "FREE" : cols[c][r])));
+      marked = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => r === 2 && c === 2));
+      renderBoard();
+    }
+    function renderBoard() {
+      const board = document.getElementById("board"); board.innerHTML = "";
+      letters.forEach(l => { const h = document.createElement("div"); h.className = "header-cell"; h.textContent = l; board.appendChild(h); });
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+        const val = grid[r][c], div = document.createElement("div");
+        div.className = "cell" + (val === "FREE" ? " free" : "") + (marked[r][c] ? " marked" : "");
+        div.textContent = val; div.onclick = () => { if (val !== "FREE") { marked[r][c] = !marked[r][c]; renderBoard(); } };
+        board.appendChild(div);
+      }
+    }
+    const getLetter = (n) => n <= 15 ? "B" : n <= 30 ? "I" : n <= 45 ? "N" : n <= 60 ? "G" : "O";
+    function drawNumber() {
+      if (!pool.length) { document.getElementById("status").textContent = "ሁሉም ቁጥሮች ወጥተዋል!"; return; }
+      const n = pool.pop(), label = `${getLetter(n)}-${n}`; called.unshift(label);
+      document.getElementById("calledNum").textContent = label;
+      document.getElementById("historyText").textContent = "የቅርብ ጊዜ፡ " + called.slice(0, 6).join(", ");
+    }
+    function checkBingo() {
+      let win = false;
+      for (let i = 0; i < 5; i++) if (marked[i].every(Boolean) || marked.every(row => row[i])) win = true;
+      if ([0,1,2,3,4].every(i => marked[i][i]) || [0,1,2,3,4].every(i => marked[i][4 - i])) win = true;
+      const st = document.getElementById("status");
+      st.style.color = win ? "#4ade80" : "#f87171";
+      st.textContent = win ? "🎉 እንኳን ደስ አለዎት! BINGO አሸንፈዋል!" : "ገና 5 ተከታታይ አልሞሉም።";
+    }
+    initGame();
+  </script>
+</body>
+</html>

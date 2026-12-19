@@ -1,4 +1,5 @@
 import { Telegraf, Markup } from "telegraf";
+import http from "http";
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const MINI_APP_URL = process.env.MINI_APP_URL || "https://example.com";
@@ -31,3 +32,12 @@ bot.launch();
 process.once("SIGINT", () => bot.stop("SIGINT"));
 process.once("SIGTERM", () => bot.stop("SIGTERM"));
 console.log("My Bingo Zone bot is running...");
+const PORT = process.env.PORT || 3000;
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("OK");
+  })
+  .listen(PORT, () => {
+    console.log(`HTTP health server listening on port ${PORT}`);
+  });

@@ -12,6 +12,33 @@ const bot = new Telegraf(BOT_TOKEN);
 const pendingDeposits = new Map();
 const userBalances = new Map();
 let depCounter = 100;
+function validateDepositAmount(rawText) {
+  const amount = Number(String(rawText ?? "").trim());
+  if (!Number.isFinite(amount) || amount < 50) {
+    return {
+      ok: false,
+      message: "ዝቅተኛው የማስገቢያ መጠን 50 ETB ነው። እባክዎ 50 ETB ወይም ከዚያ በላይ ያስገቡ።",
+    };
+  }
+  return { ok: true, amount };
+}
+
+function validateWithdrawAmount(rawText, userBalance) {
+  const amount = Number(String(rawText ?? "").trim());
+  if (!Number.isFinite(amount) || amount < 200) {
+    return {
+      ok: false,
+      message: "ዝቅተኛው የማውጫ መጠን 200 ETB ነው። እባክዎ 200 ETB ወይም ከዚያ በላይ ያስገቡ።",
+    };
+  }
+  if (amount > Number(userBalance ?? 0)) {
+    return {
+      ok: false,
+      message: `በቂ ቀሪ ሂሳብ የለዎትም። የአሁኑ ቀሪ ሂሳብ፡ ${userBalance} ETB`,
+    };
+  }
+  return { ok: true, amount };
+}
 
 function mainMenu() {
   return Markup.keyboard([
@@ -103,9 +130,13 @@ bot.on("text", async (ctx, next) => {
 
   if (state.step === "amount") {
     const amount = Number(text);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return ctx.reply("እባክዎ ትክክለኛ የገንዘብ መጠን በቁጥር ያስገቡ (ለምሳሌ፦ 100)።");
-    }
+     
+   const dep = validateDepositAmount(text);
+if (!dep.ok) {
+  return ctx.reply(dep.message);
+}
+
+    
     state.amount = amount;
     state.step = "txid";
     return ctx.reply(
@@ -179,7 +210,8 @@ bot.hears("📜 History", (ctx) => {
   ctx.reply("የቅርብ ጊዜ እንቅስቃሴዎች እዚህ ይታያሉ።");
 });
 
-bot.launch();
+bot.launch({ dropPendingUpdates: true });
+
 process.once("SIGINT", () => bot.stop("SIGINT"));
 process.once("SIGTERM", () => bot.stop("SIGTERM"));
 console.log("My Bingo Zone bot is running...");

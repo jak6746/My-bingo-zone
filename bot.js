@@ -1,36 +1,116 @@
 import { Telegraf, Markup } from "telegraf";
 import http from "http";
+import pg from "pg";
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
-const MINI_APP_URL = process.env.MINI_APP_URL || "https://example.com";
-const ADMIN_CHAT_ID = process.env.ADMIN_CHAT_ID;
+const MINI_APP_URL = process.env.MINI_APP_URL || "https://jak6746.github.io/My-bingo-zone/";
+const ADMIN_CHAT_ID = process.env.ADMIN_CHAT_ID ? Number(process.env.ADMIN_CHAT_ID) : null;
+const DATABASE_URL = process.env.DATABASE_URL;
+const PORT = Number(process.env.PORT || 10000);
+const DEPOSIT_PHONE = "0990316863";
+const DEPOSIT_NAME = "Omer";
 
 if (!BOT_TOKEN) throw new Error("Missing BOT_TOKEN environment variable");
 
-const bot = new Telegraf(BOT_TOKEN);
+const pool = DATABASE_URL
+  ? new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    })
+  : null;
 
-const pendingDeposits = new Map();
-const pendingWithdraws = new Map();
-const userBalances = new Map();
-const referredUsers = new Set();
-let depCounter = 100;
-let wdCounter = 100;
+const bot = new Telegraf(BOT_TOKEN);
+const pendingAction = new Map();
 
 const MENU_BUTTONS = new Set([
   "💰 Balance",
   "👤 Profile",
-  "📥 Deposit",
+  "💳 Deposit",
   "📤 Withdraw",
   "👥 Invite & Earn",
   "📜 History",
 ]);
+
+async function initDb() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      telegram_id BIGINT PRIMARY KEY,
+      username TEXT DEFAULT '',
+      balance NUMERIC(12,2) NOT NULL DEFAULT 20.00,
+      referred_by BIGINT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS transactions (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      amount NUMERIC(12,2) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
+
+async function ensureUser(ctx, referrerId = null) {
+  const userId = Number(ctx.from.id);
+  const username = ctx.from.username ? `@${ctx.from.username}` : (ctx.from.first_name || "User");
+
+  if (!pool) {
+    return { telegram_id: userId, username, balance: "20.00" };
+  }
+
+  const existing = await pool.query("SELECT * FROM users WHERE telegram_id = $1", [userId]);
+  if (existing.rows.length > 0) {
+    if (existing.rows[0].username !== username) {
+      await pool.query("UPDATE users SET username = $1 WHERE telegram_id = $2", [username, userId]);
+    }
+    return existing.rows[0];
+  }
+
+  const validRef =
+    referrerId && Number.isFinite(Number(referrerId)) && Number(referrerId) !== userId
+      ? Number(referrerId)
+      : null;
+
+  const inserted = await pool.query(
+    `INSERT INTO users (telegram_id, username, balance, referred_by)
+     VALUES ($1, $2, 20.00, $3)
+     RETURNING *`,
+    [userId, username, validRef]
+  );
+
+  if (validRef) {
+    await pool.query(
+      `INSERT INTO users (telegram_id, username, balance)
+       VALUES ($1, '', 20.00)
+       ON CONFLICT (telegram_id) DO NOTHING`,
+      [validRef]
+    );
+    await pool.query(
+      "UPDATE users SET balance = balance + 10.00 WHERE telegram_id = $1",
+      [validRef]
+    );
+  }
+
+  return inserted.rows[0];
+}
+
+async function addTx(userId, type, amount, status = "PENDING") {
+  if (!pool) return;
+  await pool.query(
+    `INSERT INTO transactions (telegram_id, type, amount, status)
+     VALUES ($1, $2, $3, $4)`,
+    [Number(userId), type, amount, status]
+  );
+}
 
 function validateDepositAmount(rawText) {
   const amount = Number(String(rawText ?? "").trim());
   if (!Number.isFinite(amount) || amount < 50) {
     return {
       ok: false,
-      message: "ዝቅተኛው የማስገቢያ መጠን 50 ETB ነው። እባክዎ 50 ETB ወይም ከዚያ በላይ ያስገቡ።",
+      message: "ዝቅተኛው የሚገባው መጠን 50 ETB ነው። እባክዎ 50 ETB ወይም ከዚያ በላይ ያስገቡ።",
     };
   }
   return { ok: true, amount };
@@ -41,13 +121,13 @@ function validateWithdrawAmount(rawText, userBalance) {
   if (!Number.isFinite(amount) || amount < 200) {
     return {
       ok: false,
-      message: "ዝቅተኛው የማውጫ መጠን 200 ETB ነው። እባክዎ 200 ETB ወይም ከዚያ በላይ ያስገቡ።",
+      message: "ዝቅተኛው የሚወጣው መጠን 200 ETB ነው። እባክዎ 200 ETB ወይም ከዚያ በላይ ያስገቡ::",
     };
   }
   if (amount > Number(userBalance ?? 0)) {
     return {
       ok: false,
-      message: `በቂ ቀሪ ሂሳብ የለዎትም። የአሁኑ ቀሪ ሂሳብ፦ ${Number(userBalance ?? 0).toFixed(2)} ETB`,
+      message: `በቂ ቀሪ ሂሳብ የለዎትም። የአሁኑ ቀሪ ሂሳብ:- ${Number(userBalance ?? 0).toFixed(2)} ETB`,
     };
   }
   return { ok: true, amount };
@@ -57,268 +137,145 @@ function mainMenu() {
   return Markup.keyboard([
     [Markup.button.webApp("🎮 Play Bingo", MINI_APP_URL)],
     ["💰 Balance", "👤 Profile"],
-    ["📥 Deposit", "📤 Withdraw"],
+    ["💳 Deposit", "📤 Withdraw"],
     ["👥 Invite & Earn", "📜 History"],
   ]).resize();
 }
 
-bot.start((ctx) => {
-  const userId = ctx.from.id;
+bot.start(async (ctx) => {
   const payload = (ctx.startPayload || "").trim();
-
-  if (!userBalances.has(userId)) {
-    userBalances.set(userId, 20);
-  }
-
-  const referrerId = Number(payload);
-  if (
-    payload &&
-    Number.isFinite(referrerId) &&
-    referrerId !== userId &&
-    !referredUsers.has(userId)
-  ) {
-    referredUsers.add(userId);
-    const refBal = userBalances.get(referrerId) || 0;
-    userBalances.set(referrerId, refBal + 10);
-  }
-
-  ctx.reply(
-    "🎉 እንኳን ወደ My Bingo Zone በደህና መጡ! 20 ETB የመጀመሪያ ቦነስ ተሰጥቶዎታል። ከታች ያሉትን ቁልፎች ይጠቀሙ፦",
-    mainMenu()
-  );
+  const referrerId = payload ? Number(payload) : null;
+  await ensureUser(ctx, referrerId);
+  await ctx.reply("እንኳን ወደ My Bingo Zone በደህና መጡ! 20 ETB የመጀመሪያ ቦነስ ተሰጥቶታል።", mainMenu());
 });
 
-bot.help((ctx) => ctx.reply("እርዳታ ለማግኘት ከታች ያሉትን ቁልፎች ይጠቀሙ።"));
-
-bot.hears("💰 Balance", (ctx) => {
-  const bal = userBalances.get(ctx.from.id) || 0;
-  ctx.reply(`ቀሪ ሂሳብ፦ ${bal.toFixed(2)} ETB`);
+bot.hears("💰 Balance", async (ctx) => {
+  const user = await ensureUser(ctx);
+  await ctx.reply(`የአሁኑ ቀሪ ሂሳብ:- ${Number(user.balance).toFixed(2)} ETB`);
 });
 
-bot.hears("👤 Profile", (ctx) => {
-  ctx.reply(`መለያ፦ @${ctx.from.username || ctx.from.first_name}`);
+bot.hears("👤 Profile", async (ctx) => {
+  const user = await ensureUser(ctx);
+  await ctx.reply(`መለያ:- ${user.username || `@${ctx.from.id}`}`);
 });
 
-bot.hears("📥 Deposit", (ctx) => {
-  ctx.reply(
-    "ገቢ ለማድረግ የሚፈልጉትን መንገድ ይምረጡ፦",
-    Markup.inlineKeyboard([
-      [Markup.button.callback("📱 Telebirr", "dep_telebirr")],
-      [Markup.button.callback("🏦 CBE Birr", "dep_cbe")],
-    ])
-  );
-});
-
-bot.action("dep_telebirr", async (ctx) => {
-  await ctx.answerCbQuery();
-  const userId = ctx.from.id;
-  pendingWithdraws.delete(userId);
-  pendingDeposits.set(userId, { step: "amount", method: "Telebirr" });
+bot.hears("💳 Deposit", async (ctx) => {
+  await ensureUser(ctx);
+  pendingAction.set(ctx.from.id, "DEPOSIT");
   await ctx.reply(
-    "📱 Telebirr Deposit\n" +
-      "አካውንት/ስልክ፦ 0990316863\n" +
-      "ስም፦ Omer\n\n" +
-      "ገንዘብ ከላኩ በኋላ የላኩትን መጠን በቁጥር ያስገቡ (ቢያንስ 50 ETB)፦"
+    `📱 Telebirr Deposit\nአካውንት/ስልክ:- ${DEPOSIT_PHONE}\nስም:- ${DEPOSIT_NAME}\n\nገንዘብ ከላኩ በኋላ የላኩትን መጠን በቁጥር ያስገቡ (ቢያንስ 50 ETB):-`
   );
 });
 
-bot.action("dep_cbe", async (ctx) => {
-  await ctx.answerCbQuery();
-  await ctx.reply("🏦 CBE Birr አማራጭ በቅርቡ ይታከላል።");
-});
-
-bot.hears("📤 Withdraw", (ctx) => {
-  const userId = ctx.from.id;
-  const bal = userBalances.get(userId) || 0;
-  pendingDeposits.delete(userId);
-  pendingWithdraws.set(userId, { step: "amount" });
-  ctx.reply(
-    `ገንዘብ ለማውጣት የሚፈልጉትን መጠን በቁጥር ያስገቡ (ቢያንስ 200 ETB)።\nየአሁኑ ቀሪ ሂሳብ፦ ${bal.toFixed(2)} ETB`
-  );
-});
-
-bot.hears("👥 Invite & Earn", (ctx) => {
-  ctx.reply(
-    `የግብዣ ሊንክዎ፦ https://t.me/My_bingo_zone_bot?start=${ctx.from.id}`
-  );
-});
-
-bot.hears("📜 History", (ctx) => {
-  ctx.reply("የቀረቡ የቅርብ እንቅስቃሴዎች እዚህ ይታያሉ።");
-});
-
-bot.on("photo", async (ctx) => {
-  const userId = ctx.from.id;
-  const state = pendingDeposits.get(userId);
-  if (!state || state.step !== "txid") return;
-
-  const depId = `DEP-${++depCounter}`;
-  pendingDeposits.delete(userId);
-  const photoId = ctx.message.photo[ctx.message.photo.length - 1].file_id;
-
+bot.hears("📤 Withdraw", async (ctx) => {
+  const user = await ensureUser(ctx);
+  pendingAction.set(ctx.from.id, "WITHDRAW");
   await ctx.reply(
-    `✅ የክፍያ ፎቶ (${depId}) ለማረጋገጫ ተልኳል። ሲጸድቅ ሂሳብዎ ይዘምናል።`
+    `ገንዘብ ለማውጣት የሚፈልጉትን መጠን በቁጥር ያስገቡ (ቢያንስ 200 ETB)::\nየአሁኑ ቀሪ ሂሳብ:- ${Number(user.balance).toFixed(2)} ETB`
   );
-
-  if (ADMIN_CHAT_ID) {
-    await ctx.telegram.sendPhoto(ADMIN_CHAT_ID, photoId, {
-      caption:
-        `📥 Telebirr Deposit (${depId})\n` +
-        `ተጠቃሚ፦ @${ctx.from.username || ctx.from.first_name} (${userId})\n` +
-        `መጠን፦ ${state.amount} ETB`,
-      reply_markup: Markup.inlineKeyboard([
-        [
-          Markup.button.callback(
-            "✅ Approve",
-            `approve_${userId}_${state.amount}_${depId}`
-          ),
-          Markup.button.callback("❌ Reject", `reject_${userId}_${depId}`),
-        ],
-      ]).reply_markup,
-    });
-  }
 });
 
-bot.on("text", async (ctx, next) => {
-  const userId = ctx.from.id;
-  const text = ctx.message.text.trim();
+bot.hears("👥 Invite & Earn", async (ctx) => {
+  await ensureUser(ctx);
+  const botUsername = ctx.botInfo?.username || "My_bingo_zone_bot";
+  await ctx.reply(`የግብዣ ሊንክዎ:- https://t.me/${botUsername}?start=${ctx.from.id}`);
+});
 
-  if (MENU_BUTTONS.has(text)) {
-    pendingDeposits.delete(userId);
-    pendingWithdraws.delete(userId);
-    return next();
-  }
-
-  const depState = pendingDeposits.get(userId);
-  if (depState) {
-    if (depState.step === "amount") {
-      const dep = validateDepositAmount(text);
-      if (!dep.ok) {
-        return ctx.reply(dep.message);
-      }
-      depState.amount = dep.amount;
-      depState.step = "txid";
-      return ctx.reply(
-        `መጠን፦ ${dep.amount} ETB ተመዝግቧል።\n` +
-          "እባክዎ የTelebirr TxID ይላኩ ወይም የደረሰኝ ፎቶ (screenshot) ይላኩ፦"
-      );
-    }
-
-    if (depState.step === "txid") {
-      const depId = `DEP-${++depCounter}`;
-      pendingDeposits.delete(userId);
-
-      await ctx.reply(
-        `✅ ጥያቄዎ (${depId}) ለማረጋገጫ ተልኳል። ሲጸድቅ ሂሳብዎ ይዘምናል።`
-      );
-
-      if (ADMIN_CHAT_ID) {
-        await ctx.telegram.sendMessage(
-          ADMIN_CHAT_ID,
-          `📥 Telebirr Deposit (${depId})\n` +
-            `ተጠቃሚ፦ @${ctx.from.username || ctx.from.first_name} (${userId})\n` +
-            `መጠን፦ ${depState.amount} ETB\n` +
-            `TxID፦ ${text}`,
-          Markup.inlineKeyboard([
-            [
-              Markup.button.callback(
-                "✅ Approve",
-                `approve_${userId}_${depState.amount}_${depId}`
-              ),
-              Markup.button.callback("❌ Reject", `reject_${userId}_${depId}`),
-            ],
-          ])
-        );
-      }
-      return;
-    }
-  }
-
-  const wdState = pendingWithdraws.get(userId);
-  if (wdState && wdState.step === "amount") {
-    const bal = userBalances.get(userId) || 0;
-    const wd = validateWithdrawAmount(text, bal);
-    if (!wd.ok) {
-      return ctx.reply(wd.message);
-    }
-
-    wdState.amount = wd.amount;
-    wdState.step = "account";
-    return ctx.reply(
-      `መጠን፦ ${wd.amount} ETB ተመዝግቧል።\nእባክዎ የሚቀበሉበትን የTelebirr ወይም የባንክ አካውንት ያስገቡ፦`
-    );
-  }
-
-  if (wdState && wdState.step === "account") {
-    const wdId = `WD-${++wdCounter}`;
-    const bal = userBalances.get(userId) || 0;
-    if (wdState.amount > bal) {
-      pendingWithdraws.delete(userId);
-      return ctx.reply(`በቂ ቀሪ ሂሳብ የለዎትም። የአሁኑ ቀሪ ሂሳብ፦ ${bal.toFixed(2)} ETB`);
-    }
-
-    userBalances.set(userId, bal - wdState.amount);
-    pendingWithdraws.delete(userId);
-
-    await ctx.reply(
-      `✅ የማውጫ ጥያቄዎ (${wdId}) ለ${wdState.amount} ETB ተመዝግቧል።`
-    );
-
-    if (ADMIN_CHAT_ID) {
-      await ctx.telegram.sendMessage(
-        ADMIN_CHAT_ID,
-        `📤 Withdraw Request (${wdId})\n` +
-          `ተጠቃሚ፦ @${ctx.from.username || ctx.from.first_name} (${userId})\n` +
-          `መጠን፦ ${wdState.amount} ETB\n` +
-          `አካውንት፦ ${text}`
-      );
-    }
+bot.hears("📜 History", async (ctx) => {
+  await ensureUser(ctx);
+  if (!pool) {
+    await ctx.reply("የቀረቡ የቅርብ እንቅስቃሴዎች እዚህ ይታያሉ::");
     return;
   }
-
-  return next();
-});
-
-bot.action(/^approve_(\d+)_([\d.]+)_(.+)$/, async (ctx) => {
-  const userId = Number(ctx.match[1]);
-  const amount = Number(ctx.match[2]);
-  const depId = ctx.match[3];
-
-  const current = userBalances.get(userId) || 0;
-  const nextBalance = current + amount;
-  userBalances.set(userId, nextBalance);
-
-  await ctx.answerCbQuery("ጸድቋል");
-  await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
-  await ctx.telegram.sendMessage(
-    userId,
-    `✅ Telebirr deposit (${depId}) በ${amount} ETB ጸድቋል። አሁን ቀሪ ሂሳብዎ፦ ${nextBalance.toFixed(2)} ETB`
+  const res = await pool.query(
+    `SELECT type, amount, status
+     FROM transactions
+     WHERE telegram_id = $1
+     ORDER BY id DESC
+     LIMIT 10`,
+    [Number(ctx.from.id)]
   );
+  if (res.rows.length === 0) {
+    await ctx.reply("የቀረቡ የቅርብ እንቅስቃሴዎች እዚህ ይታያሉ::");
+    return;
+  }
+  const lines = res.rows.map((r) => `• ${r.type}: ${Number(r.amount).toFixed(2)} ETB (${r.status})`);
+  await ctx.reply(`📜 የቅርብ እንቅስቃሴዎች፡-\n${lines.join("\n")}`);
 });
 
-bot.action(/^reject_(\d+)_(.+)$/, async (ctx) => {
-  const userId = Number(ctx.match[1]);
-  const depId = ctx.match[2];
-
-  await ctx.answerCbQuery("ተቀባይነት አላገኘም");
-  await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
-  await ctx.telegram.sendMessage(
-    userId,
-    `❌ Telebirr deposit (${depId}) አልተረጋገጠም። እባክዎ TxID ወይም ደረሰኝ እንደገና ያረጋግጡ።`
-  );
+bot.command("approve_dep", async (ctx) => {
+  if (!ADMIN_CHAT_ID || Number(ctx.from.id) !== ADMIN_CHAT_ID || !pool) return;
+  const [, targetId, amountStr] = ctx.message.text.trim().split(/\s+/);
+  const amount = Number(amountStr);
+  if (!targetId || !Number.isFinite(amount) || amount <= 0) {
+    return ctx.reply("Usage: /approve_dep <telegram_id> <amount>");
+  }
+  await pool.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [
+    amount,
+    Number(targetId),
+  ]);
+  await addTx(Number(targetId), "DEPOSIT", amount, "APPROVED");
+  await ctx.reply(`Approved ${amount.toFixed(2)} ETB for ${targetId}`);
 });
 
-bot.launch({ dropPendingUpdates: true });
-process.once("SIGINT", () => bot.stop("SIGINT"));
-process.once("SIGTERM", () => bot.stop("SIGTERM"));
-console.log("My Bingo Zone bot is running...");
+bot.on("text", async (ctx) => {
+  const text = (ctx.message.text || "").trim();
+  if (MENU_BUTTONS.has(text)) return;
 
-const PORT = process.env.PORT || 3000;
+  const action = pendingAction.get(ctx.from.id);
+  if (!action) return;
+
+  const user = await ensureUser(ctx);
+
+  if (action === "DEPOSIT") {
+    const check = validateDepositAmount(text);
+    if (!check.ok) return ctx.reply(check.message);
+    pendingAction.delete(ctx.from.id);
+    await addTx(user.telegram_id, "DEPOSIT", check.amount, "PENDING");
+    if (ADMIN_CHAT_ID) {
+      await bot.telegram.sendMessage(
+        ADMIN_CHAT_ID,
+        `📥 Deposit Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB\nApprove: /approve_dep ${user.telegram_id} ${check.amount}`
+      );
+    }
+    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የተቀማጭ ጥያቄዎ ተመዝግቧል።`);
+  }
+
+  if (action === "WITHDRAW") {
+    const check = validateWithdrawAmount(text, user.balance);
+    if (!check.ok) return ctx.reply(check.message);
+    pendingAction.delete(ctx.from.id);
+    if (pool) {
+      await pool.query("UPDATE users SET balance = balance - $1 WHERE telegram_id = $2", [
+        check.amount,
+        user.telegram_id,
+      ]);
+    }
+    await addTx(user.telegram_id, "WITHDRAW", check.amount, "PENDING");
+    if (ADMIN_CHAT_ID) {
+      await bot.telegram.sendMessage(
+        ADMIN_CHAT_ID,
+        `📤 Withdraw Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB`
+      );
+    }
+    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የማውጫ ጥያቄዎ ተልኳል።`);
+  }
+});
+
 http
   .createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("OK");
   })
   .listen(PORT, () => {
-    console.log(`HTTP health server listening on port ${PORT}`);
+    console.log(`Health server listening on ${PORT}`);
   });
+
+(async () => {
+  await initDb();
+  await bot.launch({ dropPendingUpdates: true });
+  console.log("My Bingo Zone bot is running with PostgreSQL");
+})();
+
+process.once("SIGINT", () => bot.stop("SIGINT"));
+process.once("SIGTERM", () => bot.stop("SIGTERM"));

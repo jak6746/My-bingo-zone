@@ -121,7 +121,7 @@ function validateWithdrawAmount(rawText, userBalance) {
   if (!Number.isFinite(amount) || amount < 200) {
     return {
       ok: false,
-      message: "ዝቅተኛው የሚወጣው መጠን 200 ETB ነው። እባክዎ 200 ETB ወይም ከዚያ በላይ ያስገቡ::",
+      message: "ዝቅተኛው የሚወጣው መጠን 200 ETB ነው። እባክዎ 200 ETB ወይም ከዚያ በላይ ያስገቡ።",
     };
   }
   if (amount > Number(userBalance ?? 0)) {
@@ -146,7 +146,7 @@ bot.start(async (ctx) => {
   const payload = (ctx.startPayload || "").trim();
   const referrerId = payload ? Number(payload) : null;
   await ensureUser(ctx, referrerId);
-  await ctx.reply("እንኳን ወደ My Bingo Zone በደህና መጡ! 20 ETB የመጀመሪያ ቦነስ ተሰጥቶታል።", mainMenu());
+  await ctx.reply("እንኳን ወደ My Bingo Zone በደህና መጡ! 20 ETB የመጀመሪያ ቦነስ ተሰጥቶዎታል።", mainMenu());
 });
 
 bot.hears("💰 Balance", async (ctx) => {
@@ -163,7 +163,7 @@ bot.hears("💳 Deposit", async (ctx) => {
   await ensureUser(ctx);
   pendingAction.set(ctx.from.id, "DEPOSIT");
   await ctx.reply(
-    `📱 Telebirr Deposit\nአካውንት/ስልክ:- ${DEPOSIT_PHONE}\nስም:- ${DEPOSIT_NAME}\n\nገንዘብ ከላኩ በኋላ የላኩትን መጠን በቁጥር ያስገቡ (ቢያንስ 50 ETB):-`
+    `💳 Telebirr Deposit\nስልክ/ስም:- ${DEPOSIT_PHONE} - ${DEPOSIT_NAME}\n\nገንዘብ ከላኩ በኋላ ያስገቡትን መጠን በቁጥር ያስገቡ (ቢያንስ 50 ETB)::`
   );
 });
 
@@ -200,7 +200,7 @@ bot.hears("📜 History", async (ctx) => {
     return;
   }
   const lines = res.rows.map((r) => `• ${r.type}: ${Number(r.amount).toFixed(2)} ETB (${r.status})`);
-  await ctx.reply(`📜 የቅርብ እንቅስቃሴዎች፡-\n${lines.join("\n")}`);
+  await ctx.reply(`📜 የቅርብ እንቅስቃሴዎች:-\n${lines.join("\n")}`);
 });
 
 bot.command("approve_dep", async (ctx) => {
@@ -235,10 +235,10 @@ bot.on("text", async (ctx) => {
     if (ADMIN_CHAT_ID) {
       await bot.telegram.sendMessage(
         ADMIN_CHAT_ID,
-        `📥 Deposit Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB\nApprove: /approve_dep ${user.telegram_id} ${check.amount}`
+        `💳 Deposit Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB\nApprove: /approve_dep ${user.telegram_id} ${check.amount}`
       );
     }
-    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የተቀማጭ ጥያቄዎ ተመዝግቧል።`);
+    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የማስገባት ጥያቄ ተመዝግቧል።`);
   }
 
   if (action === "WITHDRAW") {
@@ -258,7 +258,7 @@ bot.on("text", async (ctx) => {
         `📤 Withdraw Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB`
       );
     }
-    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የማውጫ ጥያቄዎ ተልኳል።`);
+    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የማውጣት ጥያቄ ተልኳል።`);
   }
 });
 
@@ -279,3 +279,4 @@ http
 
 process.once("SIGINT", () => bot.stop("SIGINT"));
 process.once("SIGTERM", () => bot.stop("SIGTERM"));
+

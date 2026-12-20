@@ -2,87 +2,361 @@
 <html lang="am">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>My Bingo Zone</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
-    body { background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
-    h1 { color: #facc15; font-size: 1.5rem; margin-bottom: 6px; }
-    .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 14px; }
-    .caller-box { background: #1e293b; border: 2px solid #facc15; border-radius: 14px; padding: 12px 24px; text-align: center; margin-bottom: 14px; width: 100%; max-width: 340px; }
-    .called-num { font-size: 2.2rem; font-weight: 800; color: #38bdf8; }
-    .history { font-size: 0.8rem; color: #cbd5e1; margin-top: 6px; min-height: 18px; }
-    .board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; max-width: 340px; margin-bottom: 16px; }
-    .header-cell { background: #eab308; color: #0f172a; font-weight: 900; text-align: center; padding: 10px 0; border-radius: 8px; font-size: 1.1rem; }
-    .cell { background: #1e293b; border: 1px solid #334155; color: #f8fafc; height: 54px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; border-radius: 8px; cursor: pointer; user-select: none; }
-    .cell.marked { background: #22c55e; color: #0f172a; border-color: #4ade80; }
-    .cell.free { background: #38bdf8; color: #0f172a; font-size: 0.75rem; }
-    .actions { display: flex; gap: 10px; width: 100%; max-width: 340px; }
-    button { flex: 1; padding: 12px; border: none; border-radius: 10px; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
-    .btn-draw { background: #3b82f6; color: white; }
-    .btn-bingo { background: #eab308; color: #0f172a; }
-    .btn-new { background: #475569; color: white; margin-top: 8px; width: 100%; max-width: 340px; }
-    .status { margin-top: 12px; font-weight: 700; color: #4ade80; min-height: 22px; }
+    :root {
+      --bg: #090d14;
+      --card: #121824;
+      --card-2: #182132;
+      --border: #253147;
+      --gold: #f5b324;
+      --gold-dim: rgba(245, 179, 36, 0.16);
+      --teal: #14b8a6;
+      --text: #eef2f7;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 96px; }
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 12px 14px; background: rgba(9, 13, 20, 0.94); backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .wallets { display: flex; flex-direction: column; gap: 4px; }
+    .pill {
+      font-size: 11px; padding: 3px 9px; border-radius: 999px;
+      background: var(--card-2); border: 1px solid var(--border); color: var(--text);
+    }
+    .pill b { color: var(--gold); }
+    .brand { font-weight: 800; font-size: 15px; color: var(--gold); letter-spacing: 0.4px; text-align: center; }
+    .lang-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 10px; border-radius: 10px; font-size: 12px; cursor: pointer;
+    }
+    .container { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px;
+    }
+    .prize-box {
+      background: linear-gradient(135deg, #1b2230, #111622);
+      border: 1px solid rgba(245, 179, 36, 0.45);
+      border-radius: 16px; padding: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .prize-amount { font-size: 28px; font-weight: 900; color: var(--gold); }
+    .muted { color: var(--muted); font-size: 12px; }
+    .grid-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .board-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+    .cell {
+      aspect-ratio: 1; border-radius: 8px; border: 1px solid #243044;
+      background: #0e1420; color: var(--text); font-size: 11px; font-weight: 600;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .cell.picked { background: var(--gold); color: #090d14; border-color: var(--gold); font-weight: 800; }
+    .cell.taken { opacity: 0.35; cursor: not-allowed; }
+    .live-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .ball {
+      width: 64px; height: 64px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #fff, var(--gold) 55%, #b45309);
+      color: #090d14; font-weight: 900; font-size: 24px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .bingo-cols { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+    .col-head { text-align: center; font-weight: 800; color: var(--gold); padding: 6px; background: var(--card-2); border-radius: 8px; }
+    .col-cell { text-align: center; padding: 6px 0; border-radius: 7px; background: #0e1420; border: 1px solid #1e293b; font-size: 11px; cursor: pointer; }
+    .col-cell.called { background: var(--gold-dim); border-color: var(--gold); color: var(--gold); font-weight: 700; }
+    .col-cell.marked { background: #22c55e; color: #062112; border-color: #22c55e; font-weight: 800; }
+    .btn {
+      width: 100%; padding: 12px; border-radius: 12px; border: none; font-weight: 800; cursor: pointer;
+    }
+    .btn-gold { background: var(--gold); color: #090d14; }
+    .btn-teal { background: var(--teal); color: #041312; }
+    .btn-ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    .podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; text-align: center; }
+    .pod { background: var(--card-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 8px; }
+    .avatar { width: 42px; height: 42px; border-radius: 50%; background: var(--gold); color: #090d14; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+    .row-card { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-radius: 12px; background: var(--card-2); margin-top: 8px; }
+    .wallet-box { border-radius: 16px; padding: 16px; border: 1px solid var(--border); background: var(--card-2); margin-bottom: 12px; }
+    .wallet-box.main { border-color: rgba(245, 179, 36, 0.5); background: linear-gradient(135deg, #251d0d, #141923); }
+    .input-row { display: flex; gap: 8px; margin-top: 10px; }
+    input {
+      flex: 1; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: #0b1019; color: var(--text);
+    }
+    .stake-bar {
+      position: fixed; right: 12px; bottom: 74px; z-index: 25;
+      background: #101724; border: 1px solid var(--gold); border-radius: 14px; padding: 10px 14px; text-align: right;
+    }
+    .stake-bar b { font-size: 18px; color: var(--gold); display: block; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; margin-right: 4px; }
+    .bottom-nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      background: #0c111b; border-top: 1px solid var(--border); padding: 8px 6px;
+    }
+    .nav-btn {
+      background: none; border: none; color: var(--muted); font-size: 11px;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+    }
+    .nav-btn.active { color: var(--gold); font-weight: 700; }
+    .page { display: none; }
+    .page.active { display: flex; flex-direction: column; gap: 14px; }
+    .status-msg { margin-top: 10px; font-size: 13px; color: var(--gold); text-align: center; min-height: 20px; }
   </style>
 </head>
 <body>
-  <h1>🎱 MY BINGO ZONE</h1>
-  <div class="subtitle" id="playerName">ካርድ ይምረጡ እና ያሸንፉ!</div>
-  <div class="caller-box">
-    <div>የወጣው ቁጥር</div>
-    <div class="called-num" id="calledNum">--</div>
-    <div class="history" id="historyText">ገና ቁጥር አልወጣም</div>
+  <header class="topbar">
+    <div class="wallets">
+      <div class="pill"><span id="lblPlay">መጫወቻ ሂሳብ</span> <b id="playBal">20.00 ETB</b></div>
+      <div class="pill"><span id="lblMain">ዋና ሂሳብ</span> <b id="mainBal">0.00 ETB</b></div>
+    </div>
+    <div class="brand">MY BINGO ZONE</div>
+    <button class="lang-btn" id="langBtn">አማ | EN</button>
+  </header>
+
+  <main class="container">
+    <section class="page active" id="page-home">
+      <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div>
+          <div class="muted" id="statusTitle">ዝግጅቶች • ተጫማሪ ጦስ</div>
+          <div class="muted">በቅርቡ ይጠብቁ!</div>
+        </div>
+        <button class="btn btn-ghost" style="width:auto;padding:9px 12px" data-page="page-live" id="openLiveBtn">LIVE BOARD</button>
+      </div>
+
+      <div class="prize-box">
+        <div>
+          <div class="muted" id="lblPrize">ድርሻ</div>
+          <div class="prize-amount">152 ETB</div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted" id="lblTimer">ጨዋታው ሊጀምር ነው</div>
+          <div style="font-size:22px;font-weight:800" id="countdown">00:52</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="grid-header">
+          <div style="font-weight:800" id="lblPick">ካርቴላ ይምረጡ (10 ብር)</div>
+          <div><b style="color:var(--gold)" id="pickedCount">0</b><span class="muted"> / 4</span></div>
+        </div>
+        <div class="board-grid" id="cardGrid"></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-rank">
+      <div class="panel" style="text-align:center">
+        <h3 id="lblRankTitle">ምርጥ ተጫዋቾች</h3>
+        <div class="muted">WEEKLY RANKING • ENDS SUNDAY</div>
+        <div class="prize-box" style="margin-top:12px;justify-content:center;flex-direction:column">
+          <div class="muted">WEEKLY PRIZE POOL</div>
+          <div class="prize-amount">9,500 ETB</div>
+          <div class="muted">CASH → MAIN WALLET • WITHDRAWABLE</div>
+        </div>
+        <div class="podium">
+          <div class="pod"><div class="avatar">A</div><div><b>ABINET</b></div><div class="muted">1323 Games</div><div style="color:var(--gold);font-weight:800">2,000 ETB</div></div>
+          <div class="pod" style="border-color:var(--gold)"><div class="avatar">J</div><div><b>JOON</b></div><div class="muted">1453 Games</div><div style="color:var(--gold);font-weight:800">3,000 ETB</div></div>
+          <div class="pod"><div class="avatar">M</div><div><b>MINE</b></div><div class="muted">1083 Games</div><div style="color:var(--gold);font-weight:800">1,000 ETB</div></div>
+        </div>
+      </div>
+      <div class="row-card"><span>4 • Anteye</span><b>500 ETB</b></div>
+      <div class="row-card"><span>5 • Dagim</span><b>500 ETB</b></div>
+    </section>
+
+    <section class="page" id="page-profile">
+      <div class="panel" style="text-align:center">
+        <div class="avatar" style="width:64px;height:64px;font-size:24px" id="profAvatar">M</div>
+        <h3 id="profName">Mine</h3>
+        <div class="muted" id="profId">8137893943</div>
+        <div class="podium">
+          <div class="pod"><b>90</b><div class="muted">የተጫወቱት</div></div>
+          <div class="pod"><b>1</b><div class="muted">ያሸነፉት</div></div>
+          <div class="pod"><b>↺</b><div class="muted">ታሪክ</div></div>
+        </div>
+        <div style="margin-top:14px;text-align:left">
+          <div class="muted">የእርስዎ መጋበዣ ሊንክ</div>
+          <div class="input-row">
+            <input id="refLink" readonly value="https://t.me/My_bingo_zone_bot?start=8137893943" />
+            <button class="btn btn-gold" style="width:auto;padding:0 14px" id="copyRefBtn">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-wallet">
+      <div class="wallet-box">
+        <div class="muted">መጫወቻ ሂሳብ</div>
+        <div class="prize-amount" style="font-size:24px">20.00 ETB</div>
+        <button class="btn btn-teal" style="margin-top:10px" onclick="tg.close()">ገቢ ለማድረግ (በቦት)</button>
+      </div>
+      <div class="wallet-box main">
+        <div class="muted">ዋና ሂሳብ</div>
+        <div class="prize-amount" style="font-size:24px">0.00 ETB</div>
+        <button class="btn btn-gold" style="margin-top:10px" onclick="tg.close()">ወጪ ለማድረግ (በቦት)</button>
+      </div>
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:8px">የቅርብ ታሪክ</div>
+        <div class="row-card"><div><b>DEPOSIT</b><div class="muted">Telebirr</div></div><span style="color:#22c55e">+50 ETB</span></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-live">
+      <div class="panel">
+        <div class="live-top">
+          <div><div class="muted">GAME ROUND #277082</div><b style="color:var(--gold);font-size:20px">760 ETB</b></div>
+          <div class="ball" id="calledBall">--</div>
+        </div>
+        <div class="muted" id="callHistory">የተጠሩ ቁጥሮች እዚህ ይታያሉ</div>
+        <div class="bingo-cols" id="bingoBoard"></div>
+        <div class="input-row">
+          <button class="btn btn-teal" id="drawBtn">ቁጥር ጥራ</button>
+          <button class="btn btn-ghost" id="resetBoardBtn">አድስ</button>
+        </div>
+        <button class="btn btn-gold" style="margin-top:10px" id="bingoBtn">BINGO!</button>
+        <div class="status-msg" id="bingoStatus"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="stake-bar">
+    <span class="muted">አጠቃላይ የመወደቡት</span>
+    <b id="stakeTotal">0 ETB</b>
+    <span class="muted"><i class="dot"></i>LIVE</span>
   </div>
-  <div class="board" id="board"></div>
-  <div class="actions">
-    <button class="btn-draw" onclick="drawNumber()">ቁጥር አውጣ</button>
-    <button class="btn-bingo" onclick="checkBingo()">BINGO!</button>
-  </div>
-  <button class="btn-new" onclick="initGame()">አዲስ ካርድ</button>
-  <div class="status" id="status"></div>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-page="page-home">🏠<span>መነሻ</span></button>
+    <button class="nav-btn" data-page="page-rank">📈<span>ደረጃ</span></button>
+    <button class="nav-btn" data-page="page-profile">👤<span>ፕሮፋይል</span></button>
+    <button class="nav-btn" data-page="page-wallet">💳<span>ቦርሳ</span></button>
+  </nav>
+
   <script>
-    const tg = window.Telegram?.WebApp;
-    if (tg) { tg.expand(); const u = tg.initDataUnsafe?.user; if (u?.first_name) document.getElementById("playerName").textContent = `ሰላም ${u.first_name}!`; }
-    const letters = ["B", "I", "N", "G", "O"];
-    let grid = [], marked = [], pool = [], called = [];
-    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    function initGame() {
-      pool = shuffle(Array.from({ length: 75 }, (_, i) => i + 1)); called = [];
-      document.getElementById("calledNum").textContent = "--";
-      document.getElementById("historyText").textContent = "ገና ቁጥር አልወጣም";
-      document.getElementById("status").textContent = "";
-      const cols = [0,15,30,45,60].map(base => shuffle(Array.from({ length: 15 }, (_, i) => i + 1 + base)).slice(0, 5));
-      grid = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => (r === 2 && c === 2 ? "FREE" : cols[c][r])));
-      marked = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => r === 2 && c === 2));
-      renderBoard();
+    const tg = window.Telegram?.WebApp || { expand() {}, close() {}, initDataUnsafe: {} };
+    tg.expand();
+
+    const user = tg.initDataUnsafe?.user;
+    if (user) {
+      const name = user.first_name || user.username || "Player";
+      document.getElementById("profName").textContent = name;
+      document.getElementById("profAvatar").textContent = name[0].toUpperCase();
+      document.getElementById("profId").textContent = user.id;
+      document.getElementById("refLink").value = `https://t.me/My_bingo_zone_bot?start=${user.id}`;
     }
-    function renderBoard() {
-      const board = document.getElementById("board"); board.innerHTML = "";
-      letters.forEach(l => { const h = document.createElement("div"); h.className = "header-cell"; h.textContent = l; board.appendChild(h); });
-      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
-        const val = grid[r][c], div = document.createElement("div");
-        div.className = "cell" + (val === "FREE" ? " free" : "") + (marked[r][c] ? " marked" : "");
-        div.textContent = val; div.onclick = () => { if (val !== "FREE") { marked[r][c] = !marked[r][c]; renderBoard(); } };
-        board.appendChild(div);
+
+    const taken = new Set([7, 27, 37, 47, 50]);
+    const picked = new Set();
+    const grid = document.getElementById("cardGrid");
+
+    for (let i = 1; i <= 100; i++) {
+      const btn = document.createElement("button");
+      btn.className = "cell" + (taken.has(i) ? " taken" : "");
+      btn.textContent = i;
+      if (!taken.has(i)) {
+        btn.onclick = () => {
+          if (picked.has(i)) picked.delete(i);
+          else if (picked.size < 4) picked.add(i);
+          btn.classList.toggle("picked", picked.has(i));
+          document.getElementById("pickedCount").textContent = picked.size;
+          document.getElementById("stakeTotal").textContent = `${picked.size * 10} ETB`;
+        };
       }
+      grid.appendChild(btn);
     }
-    const getLetter = (n) => n <= 15 ? "B" : n <= 30 ? "I" : n <= 45 ? "N" : n <= 60 ? "G" : "O";
-    function drawNumber() {
-      if (!pool.length) { document.getElementById("status").textContent = "ሁሉም ቁጥሮች ወጥተዋል!"; return; }
-      const n = pool.pop(), label = `${getLetter(n)}-${n}`; called.unshift(label);
-      document.getElementById("calledNum").textContent = label;
-      document.getElementById("historyText").textContent = "የቅርብ ጊዜ፡ " + called.slice(0, 6).join(", ");
+
+    const cols = { B: [1,15], I: [16,30], N: [31,45], G: [46,60], O: [61,75] };
+    const board = document.getElementById("bingoBoard");
+    const calledSet = new Set();
+    const markedSet = new Set();
+    const historyList = [];
+
+    function renderBingoBoard() {
+      board.innerHTML = "";
+      Object.entries(cols).forEach(([letter, [s, e]]) => {
+        const wrap = document.createElement("div");
+        wrap.style.display = "flex";
+        wrap.style.flexDirection = "column";
+        wrap.style.gap = "4px";
+        wrap.innerHTML = `<div class="col-head">${letter}</div>`;
+        for (let n = s; n <= e; n++) {
+          const d = document.createElement("div");
+          d.className =
+            "col-cell" +
+            (calledSet.has(n) ? " called" : "") +
+            (markedSet.has(n) ? " marked" : "");
+          d.textContent = n;
+          d.onclick = () => {
+            if (markedSet.has(n)) markedSet.delete(n);
+            else markedSet.add(n);
+            renderBingoBoard();
+          };
+          wrap.appendChild(d);
+        }
+        board.appendChild(wrap);
+      });
     }
-    function checkBingo() {
-      let win = false;
-      for (let i = 0; i < 5; i++) if (marked[i].every(Boolean) || marked.every(row => row[i])) win = true;
-      if ([0,1,2,3,4].every(i => marked[i][i]) || [0,1,2,3,4].every(i => marked[i][4 - i])) win = true;
-      const st = document.getElementById("status");
-      st.style.color = win ? "#4ade80" : "#f87171";
-      st.textContent = win ? "🎉 እንኳን ደስ አለዎት! BINGO አሸንፈዋል!" : "ገና 5 ተከታታይ አልሞሉም።";
+
+    function drawBall() {
+      if (calledSet.size >= 75) return;
+      let n;
+      do { n = Math.floor(Math.random() * 75) + 1; } while (calledSet.has(n));
+      calledSet.add(n);
+      historyList.unshift(n);
+      document.getElementById("calledBall").textContent = n;
+      document.getElementById("callHistory").textContent = `የተጠሩ፦ ${historyList.slice(0, 8).join(", ")}`;
+      renderBingoBoard();
     }
-    initGame();
+
+    document.getElementById("drawBtn").onclick = drawBall;
+    document.getElementById("resetBoardBtn").onclick = () => {
+      calledSet.clear();
+      markedSet.clear();
+      historyList.length = 0;
+      document.getElementById("calledBall").textContent = "--";
+      document.getElementById("callHistory").textContent = "የተጠሩ ቁጥሮች እዚህ ይታያሉ";
+      document.getElementById("bingoStatus").textContent = "";
+      renderBingoBoard();
+    };
+    document.getElementById("bingoBtn").onclick = () => {
+      const ok = markedSet.size >= 5;
+      document.getElementById("bingoStatus").textContent = ok
+        ? "🎉 BINGO! የእርስዎ ካርድ ለማረጋገጫ ዝግጁ ነው።"
+        : "ቢያንስ 5 ቁጥሮችን ምልክት ያድርጉ።";
+    };
+
+    renderBingoBoard();
+
+    function showPage(pageId) {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.page === pageId));
+      document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === pageId));
+    }
+
+    document.querySelectorAll("[data-page]").forEach((btn) => {
+      btn.onclick = () => showPage(btn.dataset.page);
+    });
+
+    document.getElementById("copyRefBtn").onclick = () => {
+      navigator.clipboard?.writeText(document.getElementById("refLink").value);
+      document.getElementById("copyRefBtn").textContent = "Copied";
+    };
+
+    let sec = 52;
+    setInterval(() => {
+      sec = sec > 0 ? sec - 1 : 52;
+      document.getElementById("countdown").textContent = `00:${String(sec).padStart(2, "0")}`;
+    }, 1000);
+
+    let am = true;
+    document.getElementById("langBtn").onclick = () => {
+      am = !am;
+      document.getElementById("lblPrize").textContent = am ? "ድርሻ" : "PRIZE POOL";
+      document.getElementById("lblPick").textContent = am ? "ካርቴላ ይምረጡ (10 ብር)" : "PICK CARDS (10 ETB)";
+      document.getElementById("lblTimer").textContent = am ? "ጨዋታው ሊጀምር ነው" : "STARTS IN";
+    };
   </script>
 </body>
 </html>
+

@@ -258,25 +258,78 @@ bot.on("text", async (ctx) => {
         `📤 Withdraw Request\nUser: ${user.username} (${user.telegram_id})\nAmount: ${check.amount.toFixed(2)} ETB`
       );
     }
-    await ctx.reply(`✅ የ ${check.amount.toFixed(2)} ETB የማውጣት ጥያቄ ተልኳል።`);
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, x-telegram-init-data"
+    });
+    return res.end();
   }
+
+  if (req.url && req.url.startsWith("/api/state")) {
+    try {
+      const url = new URL(req.url, "http://localhost");
+      const telegramId = Number(url.searchParams.get("telegram_id") || 0);
+
+      let balance = 20;
+      if (pool && telegramId) {
+        const r = await pool.query(
+          "SELECT balance FROM users WHERE telegram_id = $1",
+          [telegramId]
+        );
+        if (r.rows.length > 0) balance = Number(r.rows[0].balance);
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*"
+      });
+      return res.end(JSON.stringify({
+        roundId: "round-1",
+        roundStatus: "WAITING",
+        secondsLeft: 52,
+        balance,
+        mainBalance: 0
+      }));
+    } catch (err) {
+      res.writeHead(500, {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*"
+      });
+      return res.end(JSON.stringify({ error: "state_error" }));
+    }
+  }
+
+  res.writeHead(200, { "Content-Type": "text/plain" });
+  res.end("OK");
 });
 
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("OK");
-  })
-  .listen(PORT, () => {
-    console.log(`Health server listening on ${PORT}`);
-  });
+server.listen(PORT, () => {
+  console.log(`Health server listening on ${PORT}`);
+});
 
-(async () => {
-  await initDb();
-  await bot.launch({ dropPendingUpdates: true });
-  console.log("My Bingo Zone bot is running with PostgreSQL");
-})();
+async function startBot() {
+  try {
+    await initDb();
+    await bot.telegram.deleteWebhook({ drop_pending_updates: false });
+    await bot.launch({ dropPendingUpdates: true });
+    console.log("My Bingo Zone bot is running with PostgreSQL");
+  } catch (err) {
+    if (err?.response?.error_code === 409) {
+      console.log("409 conflict: retrying in 10s...");
+      setTimeout(startBot, 10000);
+      return;
+    }
+    console.error("Bot launch error:", err);
+    setTimeout(startBot, 10000);
+  }
+}
+
+startBot();
 
 process.once("SIGINT", () => bot.stop("SIGINT"));
 process.once("SIGTERM", () => bot.stop("SIGTERM"));
+
 
